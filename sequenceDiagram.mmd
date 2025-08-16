@@ -1,0 +1,99 @@
+sequenceDiagram
+    participant User
+    participant View
+    participant Controller
+    participant Model
+    participant Hardware
+    participant DLL
+
+    Note over User, DLL: Khởi động ứng dụng
+    User->>View: Mở ứng dụng
+    View->>Controller: Tạo OscilloscopeController
+    Controller->>Hardware: initialize()
+    Hardware->>DLL: fInitDll()
+    activate DLL
+    DLL-->>Hardware: return status
+    deactivate DLL
+    Hardware-->>Controller: Initialized
+
+    Note over User, DLL: Kết nối thiết bị
+    View->>Controller: connect_device()
+    Controller->>Hardware: connect()
+    Hardware->>DLL: fIsDevAvailable()
+    activate DLL
+    DLL-->>Hardware: available status
+    deactivate DLL
+    alt available
+        Hardware->>DLL: fGetOnlyId0(), fGetOnlyId1(), fGetMemoryLength(), ...
+        activate DLL
+        DLL-->>Hardware: device info
+        deactivate DLL
+        Hardware-->>Controller: return True
+        Controller->>Model: update_device_info(device_info)
+        Model-->>View: notify_observers('device_state_changed', CONNECTED)
+    else not available
+        Hardware-->>Controller: return False
+        Controller->>Model: set_device_state(DISCONNECTED)
+        Model-->>View: notify_observers('device_state_changed', DISCONNECTED)
+    end
+
+    Note over User, DLL: Bắt đầu thu thập dữ liệu
+    User->>View: Click Run
+    View->>Controller: start_acquisition()
+    Controller->>Hardware: start_capture(length_kb, channels)
+    Hardware->>DLL: fCapture(length_kb, capture_channels, force_length)
+    activate DLL
+    DLL-->>Hardware: return capture_length
+    deactivate DLL
+    Controller->>Controller: Tạo luồng data_read_loop
+    loop data_read_loop
+        Controller->>Hardware: is_data_ready()
+        Hardware->>DLL: fIsDataReady()
+        activate DLL
+        DLL-->>Hardware: ready status
+        deactivate DLL
+        alt data ready
+            Hardware->>DLL: fReadVoltageDatasTriggerPoint()
+            activate DLL
+            DLL-->>Hardware: trigger_point
+            deactivate DLL
+            Hardware->>DLL: fGetMemoryLength()
+            activate DLL
+            DLL-->>Hardware: memory_kb
+            deactivate DLL
+            loop for each channel
+                Hardware->>DLL: fReadVoltageDatas(channel)
+                activate DLL
+                DLL-->>Hardware: voltage data
+                deactivate DLL
+            end
+            Hardware-->>Controller: return data
+            Controller->>Model: add_data_point(time_data, channel_data)
+            Model-->>View: notify_observers('data_updated')
+            View->>View: update_plot()
+        end
+    end
+
+    Note over User, DLL: Dừng thu thập
+    User->>View: Click Stop
+    View->>Controller: stop_acquisition()
+    Controller->>Controller: Dừng data_read_loop
+    Controller->>Model: set_device_state(STOPPED)
+    Model-->>View: notify_observers('device_state_changed', STOPPED)
+
+    Note over User, DLL: Debug logging
+    User->>View: Click Debug
+    View->>Controller: toggle_debug_logging()
+    Controller->>DebugLogger: enable_logging()/disable_logging()
+    DebugLogger-->>Controller: status
+    Controller-->>View: return status
+    View->>View: Cập nhật UI
+
+    Note over User, DLL: Đóng ứng dụng
+    User->>View: Đóng cửa sổ
+    View->>Controller: cleanup()
+    Controller->>Hardware: cleanup()
+    Hardware->>DLL: fFinishDll()
+    activate DLL
+    DLL-->>Hardware: return status
+    deactivate DLL

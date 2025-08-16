@@ -1,0 +1,150 @@
+sequenceDiagram
+    participant User
+    participant View as OscilloscopeView
+    participant Controller as OscilloscopeController
+    participant Model as OscilloscopeModel
+    participant Hardware as HardwareInterface
+    participant DataThread as Data Generation Thread
+
+    Note over User, DataThread: Application Startup Sequence
+    User->>+View: Launch Application
+    View->>+Controller: Create Controller
+    Controller->>+Model: Create Model
+    Controller->>+Hardware: Initialize Hardware
+    Hardware-->>-Controller: Hardware Ready
+    View->>Controller: Set View Reference
+    Controller-->>-View: Controller Ready
+    Model->>View: Add Observer
+    View-->>-User: GUI Ready
+
+    Note over User, DataThread: Device Connection Sequence
+    User->>+View: Click Connect
+    View->>+Controller: connect_device()
+    Controller->>+Hardware: connect()
+    Hardware-->>-Controller: Connection Status
+    Controller->>+Model: set_device_state(CONNECTED)
+    Model->>View: notify_observers('device_state_changed')
+    View->>View: _update_device_state_display()
+    Controller-->>-View: Connection Result
+    View-->>-User: Update UI Status
+
+    Note over User, DataThread: Data Acquisition Start Sequence
+    User->>+View: Click Run
+    View->>+Controller: start_acquisition()
+    Controller->>+Model: set_device_state(RUNNING)
+    Model->>View: notify_observers('device_state_changed')
+    View->>View: Update Run Button
+    Controller->>+DataThread: Start Thread
+    DataThread-->>-Controller: Thread Started
+    Controller-->>-View: Acquisition Started
+    View-->>-User: Update UI
+
+    Note over User, DataThread: Continuous Data Generation Loop
+    loop Every 1ms
+        DataThread->>DataThread: Generate Test Signals
+        DataThread->>+Model: add_data_point(timestamp, channel_values)
+        Model->>Model: Store Data (Thread-Safe)
+        Model-->>-DataThread: Data Stored
+    end
+
+    Note over User, DataThread: Real-time Plot Update Loop
+    loop Every 50ms
+        View->>View: update_plot() (FuncAnimation)
+        View->>+Model: get_channel_data() for each channel
+        Model-->>-View: Return Time & Voltage Data
+        View->>View: Update Plot Lines
+        View->>View: Auto-scale if needed
+    end
+
+    Note over User, DataThread: Channel Configuration Sequence
+    User->>+View: Change Channel Settings
+    View->>+Controller: update_channel_enabled/scale/coupling()
+    Controller->>+Model: update_channel_config()
+    Model->>Model: Update Configuration
+    Model->>View: notify_observers('channel_updated')
+    View->>View: _update_channel_display()
+    Controller-->>-View: Config Updated
+    View-->>-User: UI Updated
+
+    Note over User, DataThread: Trigger Configuration Sequence
+    User->>+View: Change Trigger Settings
+    View->>+Controller: update_trigger_mode/level/source/edge()
+    Controller->>+Model: update_trigger_config()
+    Model->>Model: Update Trigger Config
+    Model->>View: notify_observers('trigger_updated')
+    View->>View: _update_trigger_display()
+    Controller-->>-View: Trigger Updated
+    View-->>-User: UI Updated
+
+    Note over User, DataThread: Sample Rate Configuration
+    User->>+View: Select Sample Rate
+    View->>+Controller: update_sample_rate()
+    Controller->>+Hardware: set_sample_rate()
+    Hardware-->>-Controller: Success/Failure
+    alt Sample Rate Set Successfully
+        Controller->>+Model: update_timebase_config()
+        Model->>View: notify_observers('timebase_updated')
+        View->>View: _update_timebase_display()
+        Model-->>-Controller: Config Updated
+    else Sample Rate Failed
+        Controller->>View: Show Error
+    end
+    Controller-->>-View: Result
+    View-->>-User: Update UI
+
+    Note over User, DataThread: Measurement Calculation
+    User->>+View: Click Auto Measure
+    View->>+Controller: calculate_measurements()
+    Controller->>+Model: calculate_measurements() for each channel
+    loop For Each Enabled Channel
+        Model->>+Model: get_channel_data()
+        Model->>Model: Calculate Min/Max/RMS/Avg/Frequency
+        Model->>View: notify_observers('measurements_updated')
+        View->>View: _update_measurement_display()
+        Model-->>-Model: Measurements Done
+    end
+    Controller-->>-View: Calculations Complete
+    View-->>-User: Display Updated
+
+    Note over User, DataThread: Data Save Sequence
+    User->>+View: Click Save
+    View->>+Controller: save_data(filename)
+    Controller->>+Model: get_all_data()
+    Model-->>-Controller: All Channel Data
+    Controller->>Controller: Prepare CSV Data
+    Controller->>Controller: Write to File
+    Controller-->>-View: Save Result
+    View->>User: Show Success/Error Message
+    View-->>-User: Save Complete
+
+    Note over User, DataThread: Force Trigger Sequence
+    User->>+View: Click Force Trigger
+    View->>+Controller: force_trigger()
+    Controller->>Hardware: Trigger Hardware (if available)
+    Controller-->>-View: Trigger Forced
+    View-->>-User: Action Complete
+
+    Note over User, DataThread: Stop Acquisition Sequence
+    User->>+View: Click Stop
+    View->>+Controller: stop_acquisition()
+    Controller->>Controller: Set running = False
+    Controller->>DataThread: Stop Thread (Join)
+    DataThread-->>Controller: Thread Stopped
+    Controller->>+Model: set_device_state(STOPPED)
+    Controller->>Model: clear_data()
+    Model->>View: notify_observers('device_state_changed')
+    Model->>View: notify_observers('data_cleared')
+    View->>View: Update UI State
+    Controller-->>-View: Acquisition Stopped
+    View-->>-User: UI Updated
+
+    Note over User, DataThread: Application Shutdown Sequence
+    User->>+View: Close Application
+    View->>+Controller: cleanup()
+    Controller->>Controller: stop_acquisition()
+    Controller->>+Hardware: cleanup()
+    Hardware->>Hardware: Cleanup Resources
+    Hardware-->>-Controller: Cleanup Complete
+    Controller-->>-View: Cleanup Done
+    View->>View: Destroy GUI
+    View-->>-User: Application Closed

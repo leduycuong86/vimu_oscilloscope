@@ -1,0 +1,154 @@
+sequenceDiagram
+    participant User
+    participant MainApp as main()
+    participant GUI as ProfessionalOscilloscopeGUI
+    participant DLL as DLL Functions
+    participant DataThread as Data Generation Thread
+    participant PlotThread as Plot Animation Thread
+    participant Device as Hardware Device
+
+    %% Application Initialization
+    User->>MainApp: Start Application
+    MainApp->>GUI: Create GUI Instance
+    
+    %% GUI Setup Phase
+    GUI->>GUI: create_main_layout()
+    GUI->>GUI: create_toolbar()
+    GUI->>GUI: create_plot_area()
+    GUI->>GUI: create_channel_controls()
+    GUI->>GUI: create_timebase_controls()
+    GUI->>GUI: create_trigger_controls()
+    GUI->>GUI: create_status_bar()
+    GUI->>GUI: setup_oscilloscope_plot()
+    
+    %% DLL Initialization
+    GUI->>GUI: setup_dll()
+    GUI->>DLL: Load vmmso.dll
+    DLL-->>GUI: DLL Loaded/Error
+    GUI->>GUI: setup_dll_functions()
+    GUI->>GUI: init_dll()
+    GUI->>DLL: InitDll(0, 0)
+    DLL-->>GUI: Initialization Result
+    
+    %% Data Generation Setup
+    GUI->>DataThread: Start data generation thread
+    DataThread->>DataThread: generate_test_data()
+    
+    %% Plot Animation Setup  
+    GUI->>PlotThread: Start FuncAnimation
+    PlotThread->>PlotThread: update_oscilloscope_plot()
+    
+    %% Auto-connect after 1 second
+    MainApp->>GUI: Auto-connect (after 1000ms)
+    GUI->>GUI: connect_device()
+    GUI->>DLL: IsDevAvailable()
+    DLL->>Device: Check device status
+    Device-->>DLL: Device available
+    DLL-->>GUI: Device available
+    GUI->>DLL: GetOnlyId0(), GetOnlyId1()
+    DLL->>Device: Get device IDs
+    Device-->>DLL: Device IDs
+    DLL-->>GUI: Device IDs
+    GUI->>GUI: update_supported_sample_rates()
+    GUI->>DLL: GetOscSupportSampleNum()
+    DLL->>Device: Get supported sample rates count
+    Device-->>DLL: Sample rates count
+    DLL-->>GUI: Sample rates count
+    GUI->>DLL: GetOscSupportSamples()
+    DLL->>Device: Get supported sample rates
+    Device-->>DLL: Sample rates array
+    DLL-->>GUI: Sample rates array
+
+    %% User Interactions Loop
+    loop User Operations
+        alt User clicks Run
+            User->>GUI: Click Run Button
+            GUI->>GUI: toggle_run()
+            GUI->>GUI: Set running = True
+            GUI->>GUI: Update UI status
+            
+            %% Data generation becomes active
+            DataThread->>DataThread: Generate waveform data
+            DataThread->>GUI: Update circular buffers (with data_lock)
+            
+            %% Plot updates become active
+            PlotThread->>GUI: update_oscilloscope_plot()
+            GUI->>GUI: Get data from buffers (with data_lock)
+            GUI->>GUI: Update channel lines
+            GUI->>GUI: auto_scale_view()
+            GUI->>GUI: update_measurements()
+            
+        else User clicks Stop
+            User->>GUI: Click Stop Button
+            GUI->>GUI: stop()
+            GUI->>GUI: Set running = False
+            GUI->>GUI: Clear data buffers
+            GUI->>GUI: Update UI status
+            
+        else User changes Channel Settings
+            User->>GUI: Modify channel settings
+            GUI->>GUI: toggle_channel()
+            GUI->>GUI: Update channel configuration
+            
+        else User changes Sample Rate
+            User->>GUI: Select sample rate
+            GUI->>GUI: on_sample_rate_changed()
+            GUI->>GUI: set_sample_rate()
+            GUI->>DLL: SetOscSample(sample_rate)
+            DLL->>Device: Set sample rate
+            Device-->>DLL: Confirmation
+            DLL-->>GUI: Result
+            
+        else User changes Trigger Settings
+            User->>GUI: Modify trigger settings
+            GUI->>GUI: update_trigger_level()
+            GUI->>GUI: Update trigger configuration
+            
+        else User saves data
+            User->>GUI: Click Save
+            GUI->>GUI: save_file()
+            GUI->>GUI: Get data from buffers (with data_lock)
+            GUI->>GUI: Save to CSV file
+            
+        else User forces trigger
+            User->>GUI: Click Force Trigger
+            GUI->>GUI: force_trigger()
+            GUI->>DLL: Trigger device (if implemented)
+            DLL->>Device: Force trigger
+        end
+    end
+    
+    %% Continuous Background Processes
+    par Data Generation Loop
+        loop While Application Running
+            DataThread->>DataThread: Generate sine, square, triangle waves
+            DataThread->>GUI: Update time_data and channel_data arrays
+            DataThread->>DataThread: Sleep 1ms (1kHz rate)
+        end
+    and Plot Update Loop  
+        loop While Application Running
+            PlotThread->>GUI: update_oscilloscope_plot() every 50ms
+            GUI->>GUI: Update matplotlib artists
+            GUI->>GUI: Blit optimized rendering
+            alt Every 20 frames
+                GUI->>GUI: auto_scale_view()
+            end
+            alt Every 10 frames  
+                GUI->>GUI: update_measurements()
+                GUI->>GUI: Calculate Vmin, Vmax, Vpp, Vrms
+            end
+        end
+    end
+    
+    %% Application Shutdown
+    User->>MainApp: Close Application
+    MainApp->>GUI: on_closing()
+    GUI->>GUI: cleanup()
+    GUI->>GUI: Set running = False
+    GUI->>DataThread: Join thread (timeout 1s)
+    GUI->>DLL: FinishDll()
+    DLL->>Device: Cleanup device resources
+    Device-->>DLL: Cleanup complete
+    DLL-->>GUI: Cleanup complete
+    GUI->>MainApp: Cleanup complete
+    MainApp->>MainApp: root.destroy()
